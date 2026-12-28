@@ -15,7 +15,7 @@ function cuadre(mov,lac,mes){const g={},add=(x,p,s,d)=>{if(!x.fecha.startsWith(m
   const k=mes+'|'+(sinB?x.fecha+' '+K(x.cliente).slice(0,4):x.bono);const o=g[k]||(g[k]={k,fecha:x.fecha,bono:x.bono,cliente:x.cliente,ls:0,ld:0,ts:0,td:0});o[p+'s']+=s;o[p+'d']+=d};
  lac.forEach(x=>add(x,'l',x.sal,x.ent));mov.forEach(x=>add(x,'t',x.sal,x.dev));return Object.values(g).filter(o=>o.ls!==o.ts||o.ld!==o.td).sort((a,b)=>a.fecha.localeCompare(b.fecha))}
 
-let mov=[],lac=[],cli={},ok=new Set(),vista='mios',mes='',edit=null;
+let mov=[],lac=[],cli={},ok=new Set(),vista='mios',mes='',edit=null,busca='';
 const h=v=>T(v).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';'),si=r=>{if(r.error)throw r.error;return r.data};
 const CAB=[['fecha','Fecha','date'],['bono','Bono'],['expedicion','Nº expedición'],['ruta','Nº ruta'],['transporte','Nº transporte'],['documento','Nº documento'],['matricula','Tractora'],['remolque','Remolque']];
 const NUM=[['sal','EUR salida'],['dev','EUR devueltos'],['rotos','EUR rotos'],['recogida','EUR recogida'],['chep','CHEP salida'],['chep_medio','½ CHEP salida'],['chep_dev','CHEP devueltos'],['chep_medio_dev','½ CHEP devueltos']];
@@ -43,10 +43,13 @@ function importar(inp,inicial){if(!confirm('Se sustituyen los meses que vengan e
  const nl=w.Sheets.LACTALIS?'LACTALIS':w.SheetNames.find(n=>hoja(n)[0]&&'NOMCLI' in hoja(n)[0]);if(!nl)throw Error('No encuentro los datos de Lactalis');
  await sustituir('palets_lac',hoja(nl).map(filaLac).filter(f=>f.fecha));
  if(inicial){await sustituir('palets_mov',hoja('MIS PALETS').map(filaMia).filter(f=>f.fecha));si(await sb.from('palets_clientes').upsert(Object.values(Object.fromEntries(hoja('CLIENTES').filter(r=>T(r.CLIENTE)).map(r=>[K(r.CLIENTE),{cliente:K(r.CLIENTE),tipo:K(r['TIPO LACTALIS'])}])))))}},'Importación terminada')}
+const plano=v=>T(v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(),fdm=f=>f.split('-').reverse().join('/');
+function filtradas(){const q=plano(busca).split(/\s+/).filter(Boolean);return mov.filter(x=>{if(!q.length)return x.fecha.startsWith(mes);const t=plano([fdm(x.fecha),x.bono,x.expedicion,x.ruta,x.transporte,x.documento,x.matricula,x.remolque,x.cliente,x.obs,x.solo_recogida?'recogida':''].join(' '));return q.every(p=>t.includes(p))})}
+function lista(){const n=filtradas().length;return (busca.trim()?`<p class="ayuda">${n} resultados${n>300?', se muestran los 300 más recientes':''}</p>`:'')+tabla(['Fecha','Bono','Expedición','Tractora','Cliente',...NUM.map(n=>n[1]),''],filtradas().sort((a,b)=>b.fecha.localeCompare(a.fecha)||b.id-a.id).slice(0,busca.trim()?300:undefined).map(x=>[x.fecha.split('-').reverse().join('/'),h(x.bono),h(x.expedicion),h(x.matricula),h(x.cliente)+(x.solo_recogida?' <span class="et azul">recogida</span>':''),...NUM.map(n=>x[n[0]]||''),`<button class="peq sec" data-a="editar" data-id="${x.id}">Editar</button> <button class="peq peligro" data-a="borrar" data-id="${x.id}">Borrar</button>`]))}
 function pintarP(){if((location.hash.slice(1)||'')!=='palets')return;const ms=[...new Set([...mov,...lac].map(x=>x.fecha.slice(0,7)))].sort();if(!mes)mes=ms.at(-1)||new Date().toISOString().slice(0,7);
  const r=resumen(mov,lac,cli,mes),del=mov.filter(x=>x.fecha.startsWith(mes)),kpi=(t,n,p)=>`<div class="kpi"><div class="t">${t}</div><div class="n">${n}</div><div class="t">${p}</div></div>`;
  let c='';
- if(vista==='mios')c=(edit?formulario():'')+tabla(['Fecha','Bono','Expedición','Tractora','Cliente',...NUM.map(n=>n[1]),''],del.slice().sort((a,b)=>b.fecha.localeCompare(a.fecha)||b.id-a.id).map(x=>[x.fecha.split('-').reverse().join('/'),h(x.bono),h(x.expedicion),h(x.matricula),h(x.cliente)+(x.solo_recogida?' <span class="et azul">recogida</span>':''),...NUM.map(n=>x[n[0]]||''),`<button class="peq sec" data-a="editar" data-id="${x.id}">Editar</button> <button class="peq peligro" data-a="borrar" data-id="${x.id}">Borrar</button>`]));
+ if(vista==='mios')c=(edit?formulario():'')+`<div class="barra"><div class="campo" style="flex:1"><label>Buscar en todos los meses (cliente, bono, expedición, ruta, matrícula, fecha…)</label><input type="search" id="pl-busca" value="${h(busca)}"></div></div><div id="pl-tabla">${lista()}</div>`;
  if(vista==='resumen')c=tabla(['Mes','Lactalis dice','Con tus datos','Diferencia','Te dejan deber','Te pueden cobrar',''],ms.map(m=>{const s=resumen(mov,lac,cli,m);return s.hayLac?[m,s.lactalis,s.tuyo,s.dif,s.permitido,s.cobrable,Math.abs(s.dif)<=5?'<span class="et verde">Cuadra</span>':'<span class="et rojo">Revisar</span>']:[m,'','','','','','<span class="et gris">Falta Lactalis</span>']}));
  if(vista==='cuadre')c=tabla(['Fecha','Bono','Cliente','Lactalis carg./dev.','Tú carg./dev.','Comprobado'],cuadre(mov,lac,mes).map(o=>[o.fecha,h(o.bono),h(o.cliente),o.ls+' / '+o.ld,o.ts+' / '+o.td,`<input type="checkbox" data-k="${h(o.k)}" ${ok.has(o.k)?'checked':''}>`]));
  if(vista==='clientes')c=tabla(['Cliente','Tipo'],[...new Set([...Object.keys(cli),...mov.map(x=>x.cliente)])].filter(Boolean).sort().map(n=>[h(n),`<select data-cli="${h(n)}">${['SIN CLASIFICAR','INTERCAMBIO','MERMA CLIENTE','LIDL-MERCADONA'].map(t=>`<option ${cli[n]===t?'selected':''}>${t}</option>`).join('')}</select>`]));
@@ -60,6 +63,7 @@ function pintarP(){if((location.hash.slice(1)||'')!=='palets')return;const ms=[.
   else if(a==='nueva'){vista='mios';edit={}}else if(a==='cerrar')edit=null;else if(a==='guardar')return guardar();
   else if(a==='editar'){edit=mov.find(x=>x.id==id);scrollTo(0,0)}else if(a==='borrar'){if(confirm('¿Borrar esta línea?'))hacer(async()=>si(await sb.from('palets_mov').delete().eq('id',id)));return}
   pintarP()};
+ raiz.oninput=e=>{if(e.target.id==='pl-busca'){busca=e.target.value;$('#pl-tabla').innerHTML=lista()}};
  raiz.onchange=e=>{const t=e.target;if(t.id==='pl-mes'){mes=t.value;edit=null;pintarP()}
   else if(t.dataset.k)hacer(async()=>si(await(t.checked?sb.from('palets_ok').upsert({clave:t.dataset.k}):sb.from('palets_ok').delete().eq('clave',t.dataset.k))));
   else if(t.dataset.cli)hacer(async()=>si(await sb.from('palets_clientes').upsert({cliente:t.dataset.cli,tipo:t.value})));
