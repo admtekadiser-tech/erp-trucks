@@ -1,0 +1,68 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Control de palets</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>body{font-family:Arial,sans-serif;margin:0 auto;max-width:1100px;padding:12px;color:#1a2330}button,input,select{font:inherit;padding:7px;margin:2px}button{cursor:pointer}nav .on{background:#1f4e79;color:#fff}
+.w{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}td,th{border:1px solid #ccd;padding:5px;text-align:left}th{background:#1f4e79;color:#fff}.mal{color:#b00020;font-weight:bold}#msg{padding:6px;color:#b00020}</style></head><body>
+<h2>Control de palets Lactalis</h2><div id="msg"></div><div id="app"></div>
+<script id="calc">
+const N=v=>Math.round(Number(v)||0), T=v=>String(v??'').trim(), K=v=>T(v).toUpperCase();
+function fecha(v){if(typeof v==='number'){if(v>2e7)v=String(v);else return new Date(Math.round((v-25569)*864e5)).toISOString().slice(0,10)}
+ v=T(v);let m=v.match(/^(\d{4})-?(\d\d)-?(\d\d)/);if(m)return m.slice(1).join('-');m=v.match(/^(\d\d?)\/(\d\d?)\/(\d{4})/);return m?`${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`:null}
+const filaMia=r=>({fecha:fecha(r.FECHA),bono:T(r.BONO),expedicion:T(r['Nº EXPEDICION']),ruta:T(r['Nº RUTA']),matricula:K(r.MATRICULA),cliente:K(r.CLIENTE),sal:N(r['EUR SALIDA']),dev:N(r['EUR DEVUELTOS']),rotos:N(r['EUR ROTOS']),chep:N(r['CHEP SALIDA']),obs:T(r.OBSERVACIONES)});
+const filaLac=r=>({fecha:fecha(r['FECHA EXPEDICION']||r.DATEXP),bono:T(r.BONO),cliente:T(r.NOMCLI||r.REFLIV),matricula:K(r.MATRIC),sal:N(r.PAL_SAL),ent:N(r.PAL_ENT),saldo_ini:N(r['SALDO INI MES']),merma_cli:N(r['PALETS MERMA CLIENTES']),merma_merca:N(r['PALETS MERCADONA']),merma_chep:N(r['PALETS MERMA PASO A CHEP']),cargo:N(r.CARGO),obs:T(r.OBSERVACIONES)});
+function resumen(mov,lac,cli,mes){const L=lac.filter(x=>x.fecha.startsWith(mes)),M=mov.filter(x=>x.fecha.startsWith(mes)),s=(a,f)=>a.reduce((t,x)=>t+f(x),0),tipo=x=>cli[K(x.cliente)];
+ const ini=s(L,x=>x.saldo_ini),car=s(L,x=>x.sal),dev=s(L,x=>x.ent),mc=s(L,x=>x.merma_cli),mm=s(L,x=>x.merma_merca),chep=s(L,x=>x.merma_chep),otros=chep+s(L,x=>x.cargo);
+ const lactalis=Math.round(ini+car-dev-mc-mm-otros-Math.round(.025*(car-mc-mm-chep)));
+ const sal=s(M,x=>x.sal),tmc=s(M,x=>tipo(x)==='MERMA CLIENTE'?x.sal:0),tmm=s(M,x=>tipo(x)==='LIDL-MERCADONA'?x.sal:0);
+ const tuyo=Math.round(ini+sal-s(M,x=>x.dev)-tmc-tmm-otros-Math.round(.025*(sal-tmc-tmm-chep)));
+ const permitido=Math.round(car/5);
+ return {hayLac:L.length>0,lactalis,tuyo,dif:tuyo-lactalis,permitido,cobrable:Math.max(0,lactalis-permitido)}}
+function cuadre(mov,lac,mes){const g={},add=(x,p,s,d)=>{if(!x.fecha.startsWith(mes)||K(x.bono)==='SALDO')return;const sinB=!x.bono||K(x.bono)==='S/D';
+  const k=mes+'|'+(sinB?x.fecha+' '+K(x.cliente).slice(0,4):x.bono);const o=g[k]||(g[k]={k,fecha:x.fecha,bono:x.bono,cliente:x.cliente,ls:0,ld:0,ts:0,td:0});o[p+'s']+=s;o[p+'d']+=d};
+ lac.forEach(x=>add(x,'l',x.sal,x.ent));mov.forEach(x=>add(x,'t',x.sal,x.dev));return Object.values(g).filter(o=>o.ls!==o.ts||o.ld!==o.td).sort((a,b)=>a.fecha.localeCompare(b.fecha))}
+</script>
+<script>
+let db,mov=[],lac=[],cli={},ok=new Set(),vista='Resumen',mes='';
+const $=s=>document.querySelector(s),esc=v=>T(v).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';'),msg=t=>$('#msg').textContent=t||'';
+const tabla=(h,f)=>`<div class="w"><table><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${f.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</table></div>`;
+const si=r=>{if(r.error)throw r.error;return r.data};
+async function todo(t,orden){let a=[],d;do{d=si(await db.from(t).select('*').order(orden).range(a.length,a.length+999));a=a.concat(d)}while(d.length===1000);return a}
+async function cargar(){msg('Cargando…');const [m,l,c,o]=await Promise.all([todo('palets_mov','id'),todo('palets_lac','id'),todo('palets_clientes','cliente'),todo('palets_ok','clave')]);
+ mov=m;lac=l;cli=Object.fromEntries(c.map(x=>[x.cliente,x.tipo]));ok=new Set(o.map(x=>x.clave));msg();pintar()}
+const meses=()=>[...new Set([...mov,...lac].map(x=>x.fecha.slice(0,7)))].sort();
+function pintar(){const ms=meses();if(!ms.includes(mes))mes=ms.at(-1)||new Date().toISOString().slice(0,7);
+ let h='<nav>'+['Resumen','Cuadre','Mis palets','Clientes','Importar'].map(v=>`<button class="${v===vista?'on':''}" onclick="vista='${v}';pintar()">${v}</button>`).join('')+'</nav>';
+ if(vista==='Cuadre'||vista==='Mis palets')h+=`<p>Mes <select onchange="mes=this.value;pintar()">${ms.map(m=>`<option ${m===mes?'selected':''}>${m}</option>`).join('')}</select></p>`;
+ if(vista==='Resumen')h+=tabla(['Mes','Lactalis dice','Con tus datos','Diferencia','Te dejan deber','Te pueden cobrar','¿Cuadra?'],ms.map(m=>{const r=resumen(mov,lac,cli,m);return r.hayLac?[m,r.lactalis,r.tuyo,r.dif,r.permitido,r.cobrable,Math.abs(r.dif)<=5?'✔':'<span class="mal">REVISAR</span>']:[m,'Falta Excel Lactalis','','','','','']}));
+ if(vista==='Cuadre'){const c=cuadre(mov,lac,mes);h+=tabla(['Fecha','Bono','Cliente','Lactalis carg./dev.','Tú carg./dev.','Comprobado'],c.map(o=>[o.fecha,esc(o.bono),esc(o.cliente),o.ls+' / '+o.ld,o.ts+' / '+o.td,`<input type="checkbox" data-k="${esc(o.k)}" ${ok.has(o.k)?'checked':''} onchange="marcar(this)">`]))}
+ if(vista==='Mis palets'){const campos=['fecha','bono','expedicion','ruta','matricula','cliente','sal','dev','rotos','chep','obs'];
+  h+=`<div id="alta">${campos.map(c=>`<input id="f_${c}" placeholder="${c}" type="${c==='fecha'?'date':['sal','dev','rotos','chep'].includes(c)?'number':'text'}" ${c==='cliente'?'list="lc"':''} size="10">`).join('')}<button onclick="guardar()">Guardar</button><datalist id="lc">${Object.keys(cli).map(c=>`<option value="${esc(c)}">`).join('')}</datalist></div>`;
+  h+=tabla([...campos,''],mov.filter(x=>x.fecha.startsWith(mes)).reverse().map(x=>[...campos.map(c=>esc(x[c])),`<button onclick="editar(${x.id})">Editar</button><button onclick="borrar(this,${x.id})">Borrar</button>`]))}
+ if(vista==='Clientes'){const n=[...new Set([...Object.keys(cli),...mov.map(x=>x.cliente)])].filter(Boolean).sort();
+  h+=tabla(['Cliente','Tipo'],n.map(c=>[esc(c),`<select data-c="${esc(c)}" onchange="tipoCli(this)">${['SIN CLASIFICAR','INTERCAMBIO','MERMA CLIENTE','LIDL-MERCADONA'].map(t=>`<option ${cli[c]===t?'selected':''}>${t}</option>`).join('')}</select>`]))}
+ if(vista==='Importar')h+=`<p><b>Primera carga</b> (tu Excel de control: mis palets, Lactalis y clientes)<br><input type="file" onchange="importar(this,true)"></p><p><b>Cada mes</b> (Excel de Lactalis)<br><input type="file" onchange="importar(this,false)"></p><p>Sustituye los meses que vengan en el archivo.</p>`;
+ $('#app').innerHTML=h;editId=null}
+let editId=null;
+const fallo=e=>msg('Error: '+e.message);
+async function hacer(f){try{await f();await cargar()}catch(e){fallo(e)}}
+function guardar(){const r={};document.querySelectorAll('#alta input').forEach(i=>r[i.id.slice(2)]=i.type==='number'?N(i.value):i.value.trim());r.cliente=K(r.cliente);if(!r.fecha)return msg('Falta la fecha');
+ const id=editId;hacer(async()=>si(await(id?db.from('palets_mov').update(r).eq('id',id):db.from('palets_mov').insert(r))))}
+function editar(id){const x=mov.find(m=>m.id===id);document.querySelectorAll('#alta input').forEach(i=>i.value=x[i.id.slice(2)]??'');editId=id;scrollTo(0,0)}
+function borrar(b,id){if(b.textContent!=='¿Seguro?')return b.textContent='¿Seguro?';hacer(async()=>si(await db.from('palets_mov').delete().eq('id',id)))}
+function marcar(c){const k=c.dataset.k;hacer(async()=>si(await(c.checked?db.from('palets_ok').upsert({clave:k}):db.from('palets_ok').delete().eq('clave',k))))}
+function tipoCli(s){hacer(async()=>si(await db.from('palets_clientes').upsert({cliente:s.dataset.c,tipo:s.value})))}
+async function sustituir(t,filas){if(!filas.length)return;const lote=String(Date.now());for(let i=0;i<filas.length;i+=500)si(await db.from(t).insert(filas.slice(i,i+500).map(f=>({...f,lote}))));
+ for(const m of new Set(filas.map(f=>f.fecha.slice(0,7)))){const [a,b]=m.split('-').map(Number),fin=new Date(Date.UTC(a,b,1)).toISOString().slice(0,10);
+  si(await db.from(t).delete().gte('fecha',m+'-01').lt('fecha',fin).or(`lote.is.null,lote.neq.${lote}`))}}
+function importar(inp,inicial){hacer(async()=>{msg('Importando…');const w=XLSX.read(await inp.files[0].arrayBuffer());
+ const hoja=n=>XLSX.utils.sheet_to_json(w.Sheets[n],{defval:''});
+ const nl=w.Sheets.LACTALIS?'LACTALIS':w.SheetNames.find(n=>hoja(n)[0]&&'NOMCLI' in hoja(n)[0]);if(!nl)throw Error('No encuentro los datos de Lactalis');
+ await sustituir('palets_lac',hoja(nl).map(filaLac).filter(f=>f.fecha));
+ if(inicial){await sustituir('palets_mov',hoja('MIS PALETS').map(filaMia).filter(f=>f.fecha));
+  si(await db.from('palets_clientes').upsert(Object.values(Object.fromEntries(hoja('CLIENTES').filter(r=>T(r.CLIENTE)).map(r=>[K(r.CLIENTE),{cliente:K(r.CLIENTE),tipo:K(r['TIPO LACTALIS'])}])))))}})}
+async function iniciar(){msg();let e=$('#e').value.trim().toLowerCase();if(!e.includes('@'))e+='@erp-trucks.local';
+ try{si(await db.auth.signInWithPassword({email:e,password:$('#p').value}));await cargar()}catch(x){fallo(x)}}
+db=supabase.createClient('https://bkcvewmniiwfezqrrovv.supabase.co','sb_publishable_62ZouLNK-tR_-iQfc1zuXA_CvrwG8VX');
+db.auth.getSession().then(({data})=>{if(data.session)return cargar().catch(fallo);
+ $('#app').innerHTML=`<p><input id="e" placeholder="Usuario (alexia o adriana)"><input id="p" type="password" placeholder="Contraseña del ERP"><button onclick="iniciar()">Entrar</button></p>`});
+</script></body></html>
