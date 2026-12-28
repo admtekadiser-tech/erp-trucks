@@ -116,7 +116,7 @@ function pantallaCambioPass(obligatorio) {
 /* ---------------------------------------------------------------- estructura */
 const MENU = [
   ['inicio', 'Inicio'], ['viajes', 'Viajes'], ['facturas', 'Facturas'],
-  ['clientes', 'Clientes'], ['flota', 'Flota'], ['conductores', 'Personal'], ['incidencias', 'Incidencias'], ['litigios', 'Litigios'], ['gastos', 'Gastos'],
+  ['clientes', 'Clientes'], ['flota', 'Flota'], ['conductores', 'Personal'], ['incidencias', 'Incidencias'], ['litigios', 'Litigios'], ['gastos', 'Gastos'], ['palets', 'Palets'],
   ['gestoria', 'Gestoría'], ['empresa', 'Empresa']
 ];
 
@@ -141,9 +141,12 @@ async function pintar() {
     <main class="contenido" id="pagina"><div class="cargando">Cargando…</div></main>
   </div>`;
   const PAG = { inicio: pInicio, viajes: pViajes, facturas: pFacturas, factura: pFactura, clientes: pClientes, empresa: pEmpresa,
-    flota: pFlota, conductores: pConductores, gastos: pGastos, gestoria: pGestoria, incidencias: pIncidencias, litigios: pLitigios };
+    flota: pFlota, conductores: pConductores, gastos: pGastos, gestoria: pGestoria, incidencias: pIncidencias, litigios: pLitigios, palets: pPalets };
   try { await (PAG[pag] || pProximamente)(id, pag); }
   catch (e) { console.error(e); $('#pagina').innerHTML = `<div class="tarjeta error">Error al cargar: ${esc(traducirError(e))}</div>`; }
+}
+function pPalets() {
+  $('#pagina').innerHTML = '<iframe src="palets.html" title="Control de palets" style="width:100%;height:90vh;border:0;background:#fff;border-radius:8px"></iframe>';
 }
 async function salir() { S.cargado = false; await sb.auth.signOut(); location.hash = ''; }
 
